@@ -15,20 +15,19 @@ declare module 'fastify' {
   }
 }
 
-const KEYCLOAK_URL = process.env.KEYCLOAK_URL!;
-
 // Safe realm names only — prevents SSRF via a crafted iss claim
 const REALM_RE = /^[a-z0-9][a-z0-9_-]*$/i;
 
 // Cache one JWKSet per realm (each realm has its own signing key)
 const jwksSets = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
-function getJWKSForRealm(realm: string): ReturnType<typeof createRemoteJWKSet> {
-  if (!jwksSets.has(realm)) {
-    const uri = new URL(`${KEYCLOAK_URL}/realms/${realm}/protocol/openid-connect/certs`);
-    jwksSets.set(realm, createRemoteJWKSet(uri));
+function getJWKSForRealm(baseUrl: string, realm: string): ReturnType<typeof createRemoteJWKSet> {
+  const key = `${baseUrl}/realms/${realm}`;
+  if (!jwksSets.has(key)) {
+    const uri = new URL(`${key}/protocol/openid-connect/certs`);
+    jwksSets.set(key, createRemoteJWKSet(uri));
   }
-  return jwksSets.get(realm)!;
+  return jwksSets.get(key)!;
 }
 
 function extractRealm(token: string): string | null {
@@ -55,6 +54,12 @@ const jwtAuthPlugin: FastifyPluginAsync = async (fastify) => {
         return;
       }
       const token = auth.slice(7);
+      // Read after server dotenv initialization, not during module import.
+      const KEYCLOAK_URL = process.env.KEYCLOAK_URL?.replace(/\/$/, '');
+      if (!KEYCLOAK_URL) {
+        reply.status(503).send({ error: 'Authentication provider not configured' });
+        return;
+      }
 
       const realm = extractRealm(token);
       if (!realm || !REALM_RE.test(realm)) {
@@ -78,7 +83,7 @@ const jwtAuthPlugin: FastifyPluginAsync = async (fastify) => {
       }
 
       try {
-        const jwks = getJWKSForRealm(realm);
+        const jwks = getJWKSForRealm(KEYCLOAK_URL, realm);
         const { payload } = await jwtVerify(token, jwks, {
           issuer: `${KEYCLOAK_URL}/realms/${realm}`,
         });

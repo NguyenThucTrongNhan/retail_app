@@ -474,3 +474,33 @@ Verify that only 1 product was transferred (not all 5,000).
 | 16 | Delta sync after DB edit transfers only changed record | ☐ | |
 | 17 | Barcode scan adds product to basket (physical device) | ☐ | |
 | 18 | Visual search returns correct product with confidence (physical device) | ☐ | |
+
+
+## SYNC-001 — Customer pilot acceptance (added 2026-10-15)
+
+Use Android and the current authenticated API through the configured proxy.
+Older unauthenticated curl/browser examples above are historical.
+Use an isolated test store; do not seed/truncate a customer database.
+
+- [ ] Import at least 5,001 fixture products. Confirm all IDs and the final item
+      appear locally; repeat with an exact 5,000-row catalog.
+- [ ] Interrupt networking after one page saves. Restart/reconnect and verify the
+      next sync resumes without omissions and category changes are still present.
+- [ ] Make a local price/stock edit, then pull a changed server copy. Confirm the
+      local edited values stay visible through failed push and restart.
+- [ ] Return an applied result for one test product and not_found for another.
+      Only the applied edit disappears from the outbox; rejected work remains.
+- [ ] Fail a push three times. Confirm failed count stays visible after restarting
+      and the screen does not say All synced. Retry requeues the same saved values;
+      after the server issue is repaired, a successful sync clears them.
+- [ ] Edit a product while a push is delayed. Confirm its newer edit remains queued
+      after the earlier request is acknowledged.
+- [ ] Include deletion-only pages and a server-deleted product with pending work.
+      Ordinary tombstones apply; pending work remains visible for follow-up.
+- [ ] Clear local data with saved edits: expect a refusal and no data loss. Once
+      reconciled, clear and sync again: the complete catalog is restored.
+- [ ] Test Sync Diagnostics on a small screen / large text with a failed-edit card;
+      status and buttons remain reachable by scrolling.
+- [ ] Sign in with real Keycloak and verify authenticated PostgreSQL pull/push.
+      Offline cold start after access-token expiry is a separate SESSION-001 test
+      and is not yet supported by this patch.

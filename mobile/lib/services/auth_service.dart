@@ -10,10 +10,10 @@ class AuthService {
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
 
-  static const _keyAccessToken  = 'auth_access_token';
+  static const _keyAccessToken = 'auth_access_token';
   static const _keyRefreshToken = 'auth_refresh_token';
-  static const _keyExpiryMs    = 'auth_expiry_ms';
-  static const _keyStoreCode   = 'auth_store_code';
+  static const _keyExpiryMs = 'auth_expiry_ms';
+  static const _keyStoreCode = 'auth_store_code';
 
   String? _accessToken;
   String? _refreshToken;
@@ -22,11 +22,11 @@ class AuthService {
 
   /// Call once in main() before runApp to rehydrate tokens from secure storage.
   Future<void> init() async {
-    _accessToken  = await _storage.read(key: _keyAccessToken);
+    _accessToken = await _storage.read(key: _keyAccessToken);
     _refreshToken = await _storage.read(key: _keyRefreshToken);
-    _storeCode    = await _storage.read(key: _keyStoreCode);
-    final exp     = await _storage.read(key: _keyExpiryMs);
-    _expiryMs     = int.tryParse(exp ?? '0') ?? 0;
+    _storeCode = await _storage.read(key: _keyStoreCode);
+    final exp = await _storage.read(key: _keyExpiryMs);
+    _expiryMs = int.tryParse(exp ?? '0') ?? 0;
   }
 
   bool get isAuthenticated =>
@@ -58,9 +58,9 @@ class AuthService {
         final body = jsonDecode(res.body) as Map<String, dynamic>;
         _storeCode = storeCode.trim();
         await _storeTokens(
-          accessToken:  body['access_token'] as String,
+          accessToken: body['access_token'] as String,
           refreshToken: body['refresh_token'] as String,
-          expiresIn:    body['expires_in'] as int,
+          expiresIn: body['expires_in'] as int,
         );
         return true;
       }
@@ -91,13 +91,17 @@ class AuthService {
       if (res.statusCode == 200) {
         final body = jsonDecode(res.body) as Map<String, dynamic>;
         await _storeTokens(
-          accessToken:  body['access_token'] as String,
+          accessToken: body['access_token'] as String,
           refreshToken: body['refresh_token'] as String,
-          expiresIn:    body['expires_in'] as int,
+          expiresIn: body['expires_in'] as int,
         );
         return _accessToken;
       }
-      await clearTokens();
+      // Only a definitive session rejection clears credentials. An outage must
+      // leave the refresh token available for a later attempt.
+      if (res.statusCode == 400 || res.statusCode == 401) {
+        await clearTokens();
+      }
       return null;
     } catch (_) {
       return null;
@@ -136,15 +140,15 @@ class AuthService {
     required String refreshToken,
     required int expiresIn,
   }) async {
-    _accessToken  = accessToken;
+    _accessToken = accessToken;
     _refreshToken = refreshToken;
     // Subtract 30-second safety buffer before the actual expiry
     _expiryMs = DateTime.now().millisecondsSinceEpoch + (expiresIn - 30) * 1000;
     await Future.wait([
-      _storage.write(key: _keyAccessToken,  value: accessToken),
+      _storage.write(key: _keyAccessToken, value: accessToken),
       _storage.write(key: _keyRefreshToken, value: refreshToken),
-      _storage.write(key: _keyStoreCode,    value: _storeCode ?? ''),
-      _storage.write(key: _keyExpiryMs,     value: _expiryMs.toString()),
+      _storage.write(key: _keyStoreCode, value: _storeCode ?? ''),
+      _storage.write(key: _keyExpiryMs, value: _expiryMs.toString()),
     ]);
   }
 }

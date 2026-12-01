@@ -43,7 +43,7 @@ export async function authRoutes(fastify: FastifyInstance): Promise<void> {
         // 401 from Keycloak = invalid_grant (wrong credentials or user not in realm)
         const status = err.status === 401 || err.error === 'invalid_grant' ? 401
           : err.status === 400 ? 400
-          : 502;
+          : err.status === 503 ? 503 : 502;
         return reply.status(status).send({
           error: err.error_description ?? err.error ?? 'Login failed',
         });
@@ -68,8 +68,11 @@ export async function authRoutes(fastify: FastifyInstance): Promise<void> {
           token_type: 'Bearer',
         });
       } catch (err: any) {
-        // Any error from Keycloak on refresh = session expired → force re-login
-        return reply.status(401).send({ error: 'Refresh token expired or invalid — please log in again' });
+        const invalidSession = err.status === 400 || err.status === 401;
+        return reply.status(invalidSession ? 401 : (err.status === 503 ? 503 : 502)).send({
+          error: invalidSession ? 'Refresh token expired or invalid — please log in again'
+            : 'Authentication provider temporarily unavailable',
+        });
       }
     },
   );

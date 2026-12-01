@@ -6,7 +6,9 @@ import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
 import jwtAuthPlugin from './plugins/jwt-auth.js';
+import { registerSyncPull } from './routes/sync-pull.js';
 
+dotenv.config({ path: '.env.local' });
 dotenv.config();
 
 // Ensure uploads directory exists before @fastify/static registers it.
@@ -38,12 +40,6 @@ fastify.register(fastifyStatic, {
 fastify.register(jwtAuthPlugin);
 
 // --- TYPE DEFINITIONS ---
-interface PullQuery {
-  since_version?: string;
-  since_timestamp?: string;
-  limit?: string;
-}
-
 interface PushProductUpdate {
   id: string;
   price?: number;
@@ -79,81 +75,14 @@ fastify.get('/health/db', async (_req: FastifyRequest, reply: FastifyReply) => {
 // ---------------------------------------------------------------------------
 // PULL — return records changed since mobile's last known version
 // ---------------------------------------------------------------------------
-fastify.get(
-  '/api/v1/sync/pull',
-  { preHandler: fastify.requireAuth },
-  async (
-    request: FastifyRequest<{ Querystring: PullQuery }>,
-    reply: FastifyReply
-  ) => {
-    const tenantId = request.user!.tenant_id;
-    const sinceVersion = parseInt(request.query.since_version || '0', 10);
-    const sinceTimestamp = request.query.since_timestamp || null;
-    const limit = Math.min(parseInt(request.query.limit || '5000', 10), 5000);
-
-    try {
-      const { rows: seqRows } = await fastify.pg.query(
-        `SELECT last_value FROM product_change_seq`
-      );
-      const latestVersion = parseInt(seqRows[0]?.last_value || '0', 10);
-
-      // C8 fix: use since_timestamp for categories so the filter is accurate
-      // even when product versions and category updated_at timestamps differ.
-      // On initial sync (sinceVersion = 0) return all; otherwise filter by timestamp.
-      const { rows: categories } = await fastify.pg.query(
-        `SELECT id, name, updated_at, is_deleted
-         FROM categories
-         WHERE tenant_id = $1
-           AND ($2 = 0 OR updated_at > $3::timestamptz)`,
-        [tenantId, sinceVersion, sinceTimestamp ?? '1970-01-01T00:00:00Z']
-      );
-
-      const { rows: products } = await fastify.pg.query(
-        `SELECT id, sku, name, category_id, price, stock_quantity, barcode,
-                image_url, version, updated_at, is_deleted
-         FROM products
-         WHERE tenant_id = $1
-           AND version > $2
-         ORDER BY version ASC
-         LIMIT $3`,
-        [tenantId, sinceVersion, limit]
-      );
-
-      const updatedProducts = products.filter((p) => !p.is_deleted);
-      const deletedProductIds = products
-        .filter((p) => p.is_deleted)
-        .map((p) => p.id);
-
-      return reply.status(200).send({
-        sync_timestamp: new Date().toISOString(),
-        latest_version: latestVersion,
-        has_more: products.length === limit,
-        changes: {
-          categories: {
-            updated: categories.filter((c) => !c.is_deleted),
-            deleted_ids: categories
-              .filter((c) => c.is_deleted)
-              .map((c) => c.id),
-          },
-          products: {
-            updated: updatedProducts,
-            deleted_ids: deletedProductIds,
-          },
-        },
-      });
-    } catch (error) {
-      fastify.log.error(error);
-      return reply.status(500).send({ error: 'Failed to fetch delta updates' });
-    }
-  }
-);
+registerSyncPull(fastify);
 
 // ---------------------------------------------------------------------------
 // PUSH — apply price/stock edits from mobile (including offline outbox flushes)
 // ---------------------------------------------------------------------------
-fastify.post(
+fastify.post<{ Body: PushBody }>(
   '/api/v1/sync/push',
-  { preHandler: fastify.requireAuth },
+  { preHandler: async (request, reply) => fastify.requireAuth(request, reply) },
   async (
     request: FastifyRequest<{ Body: PushBody }>,
     reply: FastifyReply
@@ -184,7 +113,7 @@ fastify.post(
 
           const { rows } = await client.query(
             `UPDATE products SET ${updates.join(', ')}
-             WHERE id = $1 AND tenant_id = $2
+             WHERE id = $1 AND tenant_id = $2 AND is_deleted = FALSE
              RETURNING id, version, updated_at;`,
             params
           );

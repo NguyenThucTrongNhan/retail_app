@@ -3,6 +3,7 @@ import fastifyCors from '@fastify/cors';
 import dotenv from 'dotenv';
 import { authRoutes } from './routes/auth.js';
 
+dotenv.config({ path: '.env.local' });
 dotenv.config();
 
 const fastify = Fastify({ logger: true });

@@ -351,3 +351,102 @@ Items explicitly deferred to post-MVP phases per customer brief.
 | 2026-09-08 | F1 | — → 📋 Planned | JWT auth accepted; implementation deferred |
 | 2026-09-08 | F2 | — → 📋 Planned | Dashboard screen accepted; depends on F3 |
 | 2026-09-08 | F3 | — → 📋 Planned | Complete Sale button accepted; dependency for F2 sales cards |
+
+
+## 2026-10-15 — Customer pilot kickoff updates
+
+### C11 — Delivered-row sync checkpoints and explicit failure recovery
+
+Status: Implemented in code; physical-device/live-service acceptance pending.
+latest_version is the last delivered product version (including deleted rows),
+not the current global sequence. Fetch limit + 1; mobile follows has_more and
+commits pages/cursors atomically. Category timestamp advances only on the final
+page. Preserve queued local values on pull and clear only per-product applied
+acknowledgements. Retain the C2 three-attempt automatic retry cap; an explicit
+user action may reset failed entries for another attempt. This does not reopen
+the deferred multi-device conflict-resolution scope.
+
+### B4 — Truncated imports could skip all subsequent pages
+
+Fixed in code: backend returned the global sequence after a limited page, and
+mobile ignored has_more. New paired backend/mobile versions use delivered cursors.
+Previously affected catalogs need a controlled full reimport after saved edits
+are reconciled; see customer-pilot-plan.md.
+
+### B5 — Push transport success silently discarded rejected edits
+
+Fixed in code: retain missing, rejected and malformed acknowledgements; clear only
+applied product entries from the sent snapshot. Never clear new in-flight edits.
+
+### B6 — Pull overwrote unsent local values and failures became invisible
+
+Fixed in code: overlay queued fields while applying pages; show failed edits and
+an explicit Retry action. Product deletion with pending work is preserved for
+follow-up resolution. No automatic conflict resolution is claimed.
+
+### B7 — Clear local data retained its old sync checkpoint
+
+Fixed in code: reset product and category checkpoints with the clear transaction;
+refuse a clear while any saved offline edit remains. Settings displays the refusal.
+
+### B8 — Catalog pagination called unsupported Isar findAll parameters
+
+Fixed in code: use offset().limit().findAll() with the declared Isar 3.x API.
+
+### F4 — Customer pilot foundation and checkout sequence
+
+Status: In progress. SYNC-001 kickoff implemented; device verification, offline
+session policy, store isolation and onboarding precede F3 checkout, then F2 metrics.
+Details, effort estimates, acceptance checks and deferred scope are recorded in
+customer-pilot-plan.md. F1 login/refresh and tenant-filtered sync already exist in
+code; permissions, cache isolation and offline startup remain incomplete.
+
+
+### B9 — Sync auth guard captured before Fastify plugin initialization
+
+Fixed in code: resolve requireAuth inside the request pre-handler, after plugin
+boot, on both sync routes. Route injection with the real JWT plugin confirms a
+request without a bearer token returns 401 even when routes are declared before
+plugin initialization. Backend build and six tests pass; full Flutter suite has
+13 passing tests including native Isar persistence. Live-service/device acceptance
+is still pending.
+
+
+### C12 — Dedicated retail realm on the existing local Keycloak
+
+2026-10-15. Requested by developer. Create retail realm with both internal ID and
+name retail on localhost:8090; database tenant_id and existing issuer-derived
+store code therefore agree. Add requested demo_retail_acc account and pos-staff
+role. Store its verified Keycloak subject in staff; never store its password in
+PostgreSQL. Shared nplaw realm and tax services are unchanged. Reusable scripts
+and setup/validation instructions: docs/auth-keycloak/RETAIL-LOCAL-DEMO.md.
+
+### B10 — Keycloak environment captured before dotenv initialization
+
+Fixed: runtime configuration lookup and ignored .env.local overrides in both Node
+services. Refresh provider outages no longer masquerade as invalid sessions, and
+Flutter retains refresh credentials on temporary failures. Real auth API and
+Flutter AuthService login/refresh/logout checks pass. Staff mapping and live DB
+pull still await owner migration access.
+
+
+### C13 — Retail object ownership must be shop_admin
+
+2026-10-15. Developer confirmed shop_admin is the intended owner. Metadata shows
+the database already has this owner, but products/categories/product_change_seq
+were created under ai_dgt_user. Transfer only these retail objects and the retail
+trigger function (plus staff if present) through a one-time superuser repair.
+Keep app connection URLs on shop_admin; do not grant it superuser or membership
+in ai_dgt_user. Prepared backend/scripts/repair-retail-ownership.sql and a private
+password-prompt PowerShell wrapper. Execution awaits a PostgreSQL administrator
+session; no admin password is available to the agent.
+
+
+### C12/C13 update — realm mapping and shop_admin ownership verified
+
+2026-10-15. Following developer's manual pgAdmin repair, verified shop_admin owns
+the retail database, catalog tables, sequence and new staff table. Provisioned the
+requested demo_retail_acc staff mapping with tenant_id retail (Keycloak realm ID).
+All 11 live login/JWT/database checks plus the live Flutter AuthService test pass.
+No connection URL changes or superuser grants; catalog row counts unchanged.
+Physical-device verification remains pending.

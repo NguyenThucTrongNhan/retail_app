@@ -1,11 +1,12 @@
 {
   "name": "retail-auth-service",
   "version": "1.0.0",
-  "description": "Auth microservice — proxies Keycloak ROPC for multi-tenant POS",
+  "description": "Auth microservice â€” proxies Keycloak ROPC for multi-tenant POS",
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
     "build": "tsc",
+    "test": "tsx --test test/keycloak.test.ts",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts"
   },

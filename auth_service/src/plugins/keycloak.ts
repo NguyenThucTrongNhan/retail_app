@@ -1,9 +1,16 @@
 import { fetch } from 'undici';
 import type { KeycloakTokenResponse } from '../types/keycloak.js';
 
-const KEYCLOAK_URL = process.env.KEYCLOAK_URL!;
-const CLIENT_ID = process.env.KEYCLOAK_CLIENT_ID!;
-const CLIENT_SECRET = process.env.KEYCLOAK_CLIENT_SECRET!;
+// Resolve after dotenv initialization; imported modules execute before server.ts.
+function config() {
+  const url = process.env.KEYCLOAK_URL?.replace(/\/$/, '');
+  const clientId = process.env.KEYCLOAK_CLIENT_ID;
+  const clientSecret = process.env.KEYCLOAK_CLIENT_SECRET;
+  if (!url || !clientId || !clientSecret) {
+    throw { status: 503, error: 'auth_configuration_missing' };
+  }
+  return { url, clientId, clientSecret };
+}
 
 // Only allow realm names that are safe to interpolate into URLs
 const STORE_CODE_RE = /^[a-z0-9][a-z0-9_-]*$/i;
@@ -15,13 +22,15 @@ function assertStoreCode(storeCode: string): void {
 }
 
 async function keycloakPost(url: string, params: Record<string, string>): Promise<KeycloakTokenResponse> {
+  const { clientId, clientSecret } = config();
   const body = new URLSearchParams({
-    client_id: CLIENT_ID,
-    client_secret: CLIENT_SECRET,
+    client_id: clientId,
+    client_secret: clientSecret,
     ...params,
   });
   const res = await fetch(url, {
     method: 'POST',
+    signal: AbortSignal.timeout(10000),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
   });
@@ -37,7 +46,7 @@ export async function keycloakLogin(
 ): Promise<KeycloakTokenResponse> {
   assertStoreCode(storeCode);
   return keycloakPost(
-    `${KEYCLOAK_URL}/realms/${storeCode}/protocol/openid-connect/token`,
+    `${config().url}/realms/${storeCode}/protocol/openid-connect/token`,
     { grant_type: 'password', username, password, scope: 'openid' },
   );
 }
@@ -48,22 +57,24 @@ export async function keycloakRefresh(
 ): Promise<KeycloakTokenResponse> {
   assertStoreCode(storeCode);
   return keycloakPost(
-    `${KEYCLOAK_URL}/realms/${storeCode}/protocol/openid-connect/token`,
+    `${config().url}/realms/${storeCode}/protocol/openid-connect/token`,
     { grant_type: 'refresh_token', refresh_token: refreshToken },
   );
 }
 
 export async function keycloakLogout(storeCode: string, refreshToken: string): Promise<void> {
   assertStoreCode(storeCode);
-  const url = `${KEYCLOAK_URL}/realms/${storeCode}/protocol/openid-connect/logout`;
+  const url = `${config().url}/realms/${storeCode}/protocol/openid-connect/logout`;
+  const { clientId, clientSecret } = config();
   const body = new URLSearchParams({
-    client_id: CLIENT_ID,
-    client_secret: CLIENT_SECRET,
+    client_id: clientId,
+    client_secret: clientSecret,
     refresh_token: refreshToken,
   });
   // Best-effort: ignore errors so logout always succeeds from the client's perspective
   await fetch(url, {
     method: 'POST',
+    signal: AbortSignal.timeout(10000),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
   }).catch(() => undefined);
@@ -72,8 +83,8 @@ export async function keycloakLogout(storeCode: string, refreshToken: string): P
 export async function keycloakUserInfo(storeCode: string, accessToken: string): Promise<unknown> {
   assertStoreCode(storeCode);
   const res = await fetch(
-    `${KEYCLOAK_URL}/realms/${storeCode}/protocol/openid-connect/userinfo`,
-    { headers: { Authorization: `Bearer ${accessToken}` } },
+    `${config().url}/realms/${storeCode}/protocol/openid-connect/userinfo`,
+    { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(10000) },
   );
   if (!res.ok) throw { status: res.status };
   return res.json();

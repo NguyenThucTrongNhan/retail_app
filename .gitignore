@@ -132,3 +132,11 @@ $RECYCLE.BIN/
 *.temp
 tmp/
 temp/
+
+# Local retail development credentials and auth runtime
+.local/
+auth_service/node_modules/
+auth_service/dist/
+auth_service/.env.local
+auth_service/*.log
+scripts/dev/__pycache__/

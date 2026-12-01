@@ -41,7 +41,7 @@ class _RetailAppState extends State<RetailApp> {
   }
 
   void _onLoginSuccess() => setState(() => _isAuthenticated = true);
-  void _onLogout()       => setState(() => _isAuthenticated = false);
+  void _onLogout() => setState(() => _isAuthenticated = false);
 
   @override
   Widget build(BuildContext context) {
@@ -112,8 +112,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         selectedIndex: _currentIndex,
         onDestinationSelected: (i) => setState(() => _currentIndex = i),
         destinations: [
-          const NavigationDestination(icon: Icon(Icons.search), label: 'Catalog'),
-          const NavigationDestination(icon: Icon(Icons.camera_alt), label: 'Lens Search'),
+          const NavigationDestination(
+              icon: Icon(Icons.search), label: 'Catalog'),
+          const NavigationDestination(
+              icon: Icon(Icons.camera_alt), label: 'Lens Search'),
           NavigationDestination(
             icon: Badge(
               label: Text('${_basket.length}'),
@@ -235,21 +237,25 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          top: 20, left: 20, right: 20,
+          top: 20,
+          left: 20,
+          right: 20,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(product.name,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             Text('SKU: ${product.sku}',
                 style: const TextStyle(color: Colors.grey)),
             const SizedBox(height: 16),
             TextField(
               controller: priceCtrl,
               decoration: const InputDecoration(
-                  labelText: 'Selling Price (\$)', border: OutlineInputBorder()),
+                  labelText: 'Selling Price (\$)',
+                  border: OutlineInputBorder()),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
             ),
@@ -273,7 +279,10 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
                 if (newPrice != null && newStock != null) {
                   await DatabaseHelper.instance
                       .updateProductLocally(product.id, newPrice, newStock);
-                  if (ctx.mounted) { Navigator.pop(ctx); _refresh(); }
+                  if (ctx.mounted) {
+                    Navigator.pop(ctx);
+                    _refresh();
+                  }
                 }
               },
               child: const Text('Save (syncs on next connection)'),
@@ -329,10 +338,13 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
                 suffixIcon: _searchCtrl.text.isNotEmpty
                     ? IconButton(
                         icon: const Icon(Icons.clear),
-                        onPressed: () { _searchCtrl.clear(); _refresh(); })
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          _refresh();
+                        })
                     : null,
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
               onChanged: (_) => _refresh(),
             ),
@@ -350,8 +362,7 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
                         itemBuilder: (_, i) {
                           if (i == _products.length) {
                             return Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 16),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
                               child: Center(
                                 child: _isLoadingMore
                                     ? const SizedBox(
@@ -493,6 +504,7 @@ class _SyncControlScreenState extends State<SyncControlScreen> {
   int _localCount = 0;
   int _lastVersion = 0;
   int _pendingOutbox = 0;
+  int _failedOutbox = 0;
   bool _isSyncing = false;
   String _statusMessage = 'Idle — tap button to sync';
 
@@ -506,12 +518,14 @@ class _SyncControlScreenState extends State<SyncControlScreen> {
     final db = DatabaseHelper.instance;
     final count = await db.getProductCount();
     final version = await db.getLastSyncedVersion();
-    final outbox = await db.getPendingOutbox();
+    final outbox = await db.getAllOutbox();
+    final failed = outbox.where((e) => e.failed || e.retries >= 3).length;
     if (mounted) {
       setState(() {
         _localCount = count;
         _lastVersion = version;
-        _pendingOutbox = outbox.length;
+        _pendingOutbox = outbox.length - failed;
+        _failedOutbox = failed;
       });
     }
   }
@@ -524,18 +538,40 @@ class _SyncControlScreenState extends State<SyncControlScreen> {
     try {
       final syncUrl = await AppConfig.syncBaseUrl();
       final authUrl = await AppConfig.authBaseUrl();
-      final result = await SyncService(baseUrl: syncUrl, authBaseUrl: authUrl).performSync();
+      final result = await SyncService(baseUrl: syncUrl, authBaseUrl: authUrl)
+          .performSync();
       final action = result.wasInitialImport
           ? 'Initial import: ${result.itemsReceived} products loaded'
           : 'Delta: ${result.itemsReceived} updated';
       final outboxNote = result.outboxFlushed > 0
           ? ' | ${result.outboxFlushed} offline edits pushed'
           : '';
-      setState(() => _statusMessage = '$action$outboxNote');
+      final remainingNote = result.outboxRemaining > 0
+          ? ' | ${result.outboxRemaining} edits still on this device'
+          : '';
+      if (mounted) {
+        setState(() => _statusMessage = '$action$outboxNote$remainingNote');
+      }
     } catch (e) {
-      setState(() => _statusMessage = 'Error: $e');
+      if (mounted) setState(() => _statusMessage = 'Error: $e');
     } finally {
       await _loadStats();
+      if (mounted) setState(() => _isSyncing = false);
+    }
+  }
+
+  Future<void> _retryFailedEdits() async {
+    setState(() => _isSyncing = true);
+    try {
+      await DatabaseHelper.instance.retryFailedOutbox();
+      await _loadStats();
+      if (mounted) {
+        setState(() => _statusMessage =
+            'Failed edits queued again. Run Sync Now to send them.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _statusMessage = 'Could not retry edits: $e');
+    } finally {
       if (mounted) setState(() => _isSyncing = false);
     }
   }
@@ -547,19 +583,26 @@ class _SyncControlScreenState extends State<SyncControlScreen> {
         title: const Text('Sync Diagnostics'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh sync status',
+            onPressed: _isSyncing ? null : _loadStats,
+          ),
+          IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Sign out',
-            onPressed: () async {
-              final authUrl = await AppConfig.authBaseUrl();
-              await AuthService.instance.logout(authUrl);
-              widget.onLogout();
-            },
+            onPressed: _isSyncing
+                ? null
+                : () async {
+                    final authUrl = await AppConfig.authBaseUrl();
+                    await AuthService.instance.logout(authUrl);
+                    widget.onLogout();
+                  },
           ),
         ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(20),
-        child: Column(
+        child: ListView(
           children: [
             Card(
               child: ListTile(
@@ -580,25 +623,50 @@ class _SyncControlScreenState extends State<SyncControlScreen> {
             Card(
               child: ListTile(
                 leading: Icon(
-                  _pendingOutbox > 0
-                      ? Icons.upload_outlined
-                      : Icons.check_circle_outline,
-                  color: _pendingOutbox > 0 ? Colors.orange : Colors.green,
+                  _failedOutbox > 0
+                      ? Icons.error_outline
+                      : (_pendingOutbox > 0
+                          ? Icons.upload_outlined
+                          : Icons.check_circle_outline),
+                  color: _failedOutbox > 0
+                      ? Colors.red
+                      : (_pendingOutbox > 0 ? Colors.orange : Colors.green),
                 ),
                 title: const Text('Pending offline edits'),
                 trailing: Text(
-                  _pendingOutbox > 0 ? '$_pendingOutbox queued' : 'All synced',
+                  _pendingOutbox > 0
+                      ? '$_pendingOutbox queued'
+                      : (_failedOutbox > 0
+                          ? 'See failed edits below'
+                          : 'All synced'),
                   style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: _pendingOutbox > 0 ? Colors.orange : Colors.green),
+                      color: _failedOutbox > 0
+                          ? Colors.red
+                          : (_pendingOutbox > 0
+                              ? Colors.orange
+                              : Colors.green)),
                 ),
               ),
             ),
+            if (_failedOutbox > 0)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.error_outline, color: Colors.red),
+                  title: Text('$_failedOutbox edits need attention'),
+                  subtitle: const Text(
+                      'These edits remain saved on this device after three unsuccessful attempts.'),
+                  trailing: TextButton(
+                    onPressed: _isSyncing ? null : _retryFailedEdits,
+                    child: const Text('Retry'),
+                  ),
+                ),
+              ),
             const SizedBox(height: 12),
             Text(_statusMessage,
                 style: const TextStyle(color: Colors.grey),
                 textAlign: TextAlign.center),
-            const Spacer(),
+            const SizedBox(height: 24),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size.fromHeight(54),
@@ -608,7 +676,8 @@ class _SyncControlScreenState extends State<SyncControlScreen> {
               onPressed: _isSyncing ? null : _triggerSync,
               icon: _isSyncing
                   ? const SizedBox(
-                      width: 20, height: 20,
+                      width: 20,
+                      height: 20,
                       child: CircularProgressIndicator(
                           color: Colors.white, strokeWidth: 2))
                   : const Icon(Icons.sync),

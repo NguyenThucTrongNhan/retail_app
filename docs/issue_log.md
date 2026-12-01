@@ -358,3 +358,87 @@ correct database choice for Android/iOS performance.
 **What would be needed for web support (not planned):**
 - Downgrade to `isar 2.5.0` (different query API, significant rewrite) OR
 - Conditional imports: Isar for mobile + `drift`/`hive` for web (two DB layers)
+
+
+---
+
+## Issue #010 — Customer pilot sync reliability kickoff
+
+Reported: 2026-10-15. Status: code fixes implemented; device/live-service verification pending.
+
+Code inspection found one-page downloads advancing to a global sequence checkpoint,
+HTTP-200 pushes clearing rejected edits, pulled rows replacing unsent local values,
+hidden exhausted retries, and clear-local-data retaining its previous cursor.
+Implemented delivered-page cursors, resumable downloads, local edit overlays,
+per-product acknowledgement handling, visible failed-edit retry, and guarded clear
+with checkpoint reset. Catalog search also used unsupported Isar findAll parameters;
+changed to offset/limit query modifiers so the declared package compiles.
+
+Verification setup found backend/package-lock.json missing the declared jose package
+and mobile's lock/cache missing the declared flutter_secure_storage dependency.
+Restored existing declarations and refreshed locks; ran the required idempotent
+Isar compatibility patch. Dependency installation reported six backend audit
+findings; security remediation is separate from these sync changes.
+
+See docs/customer-pilot-plan.md for rollout constraints, focused tests and follow-up
+work. Offline startup after token expiry and tenant isolation in visual search are
+still open. No customer-ready release is asserted by this kickoff.
+
+
+### Issue #010 update — verification
+
+Backend build and six route/auth tests pass. Full Flutter suite passes all 13
+cases, including native Isar reopen/persistence and the existing app smoke test.
+Review also found requireAuth was captured before Fastify initialized the plugin;
+both sync routes now resolve it at request time (B9), with a regression test.
+
+
+## Issue #011 — Live sync acceptance prerequisites unavailable
+
+Reported: 2026-10-15. Status: environment preparation pending.
+
+Real PostgreSQL temporary-fixture integration test passes for 5,001 products,
+tombstone paging, tenant filtering, and category timestamp deltas. Live API/vision
+health endpoints on ports 8080/8081 return 404; Keycloak on 9090 refuses connections;
+ADB lists no connected device. The local public tables lack tenant_id columns.
+An attempt to apply existing migration 02 inside a transaction failed with 42501
+and rolled back. No migration changes were committed. Use the local table owner
+for the additive migration, then start the configured stack and connect Android.
+See sync-001-validation.md; do not reseed existing data for acceptance testing.
+
+
+## Issue #012 — Retail local realm provisioning and live login validation
+
+2026-10-15. Retail realm/account created on the existing localhost:8090 Keycloak.
+Realm name/internal ID both retail. Requested demo user created; confidential
+client secret saved only in ignored per-machine config. Reusable provision,
+configuration, start and validation helpers added. Separate retail ports avoid the
+tax application. Direct Keycloak, nine auth API checks and real Flutter AuthService
+login/reload/refresh/logout pass. Fixed environment import order and temporary
+refresh failure handling; added pre-login server connection setup.
+
+New staff schema/upsert is prepared but table-owner access is required. Developer
+chose to supply .local/db-owner.env; DB provisioning remains pending until it is
+available. No password is stored in staff; catalog data is not reassigned/reseeded.
+See docs/auth-keycloak/RETAIL-LOCAL-DEMO.md for current verification status.
+
+
+## Issue #013 — Retail database owner differs from catalog object owner
+
+2026-10-15. Developer clarified intended ownership: shop_admin. Read-only metadata
+confirms retail_store belongs to shop_admin but products, categories and
+product_change_seq belong to ai_dgt_user; shop_admin has no role membership or
+superuser rights. Prepared a scoped transactional ownership repair and Windows
+psql wrapper. A password-free postgres connection probe failed (no password
+supplied); no ownership transfer was applied. App URLs remain unchanged.
+After one-time admin repair, rerun demo-user provisioning and full live login check.
+
+
+### Issues #012/#013 update — resolved for local auth/database verification
+
+2026-10-15. Developer ran ownership repair in pgAdmin. Verified shop_admin ownership
+of database/catalog/sequence/staff. Tenant/staff migrations and demo user insertion
+succeeded, retaining catalog row counts. Full live verification: 11/11 API checks
+passed, including JWT-authenticated DB pull and subject/tenant staff mapping.
+Live Flutter AuthService login/reload/refresh/logout test also passed. Local owner
+and app URLs still use shop_admin. Android UI/Keystore testing remains pending.

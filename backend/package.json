@@ -5,6 +5,12 @@
   "main": "dist/server.js",
   "scripts": {
     "build": "tsc",
+    "test": "tsx --test test/sync-pull.test.ts",
+    "test:integration": "tsx --test test/sync-pull.postgres.test.ts",
+    "verify:readiness": "node scripts/check-sync-readiness.cjs",
+    "db:migrate:tenant": "node scripts/apply-tenant-migration.cjs",
+    "dev:provision-user": "node scripts/provision-demo-user.cjs",
+    "test:login:live": "node scripts/verify-retail-login.cjs",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
     "seed:db": "tsx src/seed.ts",

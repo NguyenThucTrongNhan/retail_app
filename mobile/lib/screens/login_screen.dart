@@ -13,8 +13,8 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _storeCodeCtrl = TextEditingController();
-  final _usernameCtrl  = TextEditingController();
-  final _passwordCtrl  = TextEditingController();
+  final _usernameCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
 
   bool _isLoading = false;
   String? _error;
@@ -29,8 +29,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _login() async {
     final storeCode = _storeCodeCtrl.text.trim();
-    final username  = _usernameCtrl.text.trim();
-    final password  = _passwordCtrl.text;
+    final username = _usernameCtrl.text.trim();
+    final password = _passwordCtrl.text;
 
     if (storeCode.isEmpty || username.isEmpty || password.isEmpty) {
       setState(() => _error = 'All fields are required.');
@@ -43,7 +43,8 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     final authUrl = await AppConfig.authBaseUrl();
-    final ok = await AuthService.instance.login(authUrl, storeCode, username, password);
+    final ok = await AuthService.instance
+        .login(authUrl, storeCode, username, password);
 
     if (!mounted) return;
     if (ok) {
@@ -53,6 +54,70 @@ class _LoginScreenState extends State<LoginScreen> {
         _isLoading = false;
         _error = 'Invalid store code, username, or password.';
       });
+    }
+  }
+
+  Future<void> _configureServer() async {
+    final current = await AppConfig.getServerUrl();
+    if (!mounted) return;
+    final controller = TextEditingController(text: current);
+    String? error;
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, updateDialog) => AlertDialog(
+          title: const Text('Server connection'),
+          content: TextField(
+            controller: controller,
+            keyboardType: TextInputType.url,
+            decoration: InputDecoration(
+              labelText: 'Server URL',
+              hintText: 'http://10.0.2.2:18088',
+              errorText: error,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final value = controller.text.trim();
+                final url = Uri.tryParse(value);
+                if (url == null ||
+                    !url.hasAuthority ||
+                    url.host.isEmpty ||
+                    !['http', 'https'].contains(url.scheme) ||
+                    url.userInfo.isNotEmpty ||
+                    url.hasQuery ||
+                    url.hasFragment ||
+                    (url.path.isNotEmpty && url.path != '/')) {
+                  updateDialog(() => error =
+                      'Enter a server URL such as http://10.0.2.2:18088');
+                  return;
+                }
+                Navigator.pop(dialogContext, value);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (selected == null) return;
+    try {
+      await AppConfig.setServerUrl(selected);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Server connection saved.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Could not save the server connection.');
+      }
     }
   }
 
@@ -138,6 +203,11 @@ class _LoginScreenState extends State<LoginScreen> {
                               color: Colors.white, strokeWidth: 2.5),
                         )
                       : const Text('Sign In', style: TextStyle(fontSize: 16)),
+                ),
+                TextButton.icon(
+                  onPressed: _isLoading ? null : _configureServer,
+                  icon: const Icon(Icons.settings_ethernet),
+                  label: const Text('Server connection'),
                 ),
               ],
             ),
